@@ -25,11 +25,12 @@ jobs:
       - name: Verify hosting gate
         run: |
           docker run -d --name mmt -p 127.0.0.1:10000:10000 -e APP_USER=test -e APP_PASSWORD=fictional-test-password-only mmt-test
-          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:10000/health
+          trap 'docker logs mmt; docker rm -f mmt' EXIT
+          curl --retry 15 --retry-all-errors --retry-delay 1 --max-time 3 -fsS http://127.0.0.1:10000/health
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:10000/)" = 401
           test "$(curl -s -o /dev/null -w '%{http_code}' -u test:wrong http://127.0.0.1:10000/)" = 401
-          curl -fsS -u test:fictional-test-password-only http://127.0.0.1:10000/ | grep -q MyMoneyTracker
-          docker rm -f mmt
+          curl -fsS -u test:fictional-test-password-only http://127.0.0.1:10000/ -o /tmp/mmt.html
+          grep -q MyMoneyTracker /tmp/mmt.html
   publish:
     if: github.event_name == 'workflow_dispatch' && inputs.publish && github.event.repository.private && github.ref == 'refs/heads/main'
     needs: test

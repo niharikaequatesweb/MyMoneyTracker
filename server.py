@@ -2,13 +2,15 @@
 import os, hmac, base64
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 USER = os.environ.get("APP_USER", "")
 PASSWORD = os.environ.get("APP_PASSWORD", "")
 if not USER or len(PASSWORD) < 24:
     raise SystemExit("Configure APP_USER and a unique APP_PASSWORD of at least 24 characters")
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path == "/health":
+        path = urlsplit(self.path).path
+        if path == "/health":
             self.send_response(200)
             self.end_headers()
             self.wfile.write(b"ok")
@@ -20,7 +22,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             return
-        if self.path not in ("/", "/index.html"):
+        if path not in ("/", "/index.html"):
             self.send_error(404)
             return
         data = Path(__file__).with_name("index.html").read_bytes()

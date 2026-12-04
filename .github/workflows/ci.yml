@@ -1,0 +1,51 @@
+name: Test and package
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to private GHCR after checking free quota and package visibility
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/app.test.cjs
+      - run: python3 -m py_compile server.py
+      - run: docker build -t mmt-test .
+      - name: Verify hosting gate
+        run: |
+          docker run -d --name mmt -p 127.0.0.1:10000:10000 -e APP_USER=test -e APP_PASSWORD=fictional-test-password-only mmt-test
+          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:10000/health
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:10000/)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -u test:wrong http://127.0.0.1:10000/)" = 401
+          curl -fsS -u test:fictional-test-password-only http://127.0.0.1:10000/ | grep -q MyMoneyTracker
+          docker rm -f mmt
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.event.repository.private && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and publish
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          IMAGE=ghcr.io/niharikaequatesweb/mymoneytracker
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build --label "org.opencontainers.image.source=https://github.com/niharikaequatesweb/MyMoneyTracker" -t "$IMAGE:$GITHUB_SHA" .
+          docker push "$IMAGE:$GITHUB_SHA"
+          docker logout ghcr.io

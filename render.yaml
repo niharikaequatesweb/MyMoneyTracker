@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: mymoneytracker
+    runtime: python
+    plan: free
+    buildCommand: python -m py_compile server.py
+    startCommand: python server.py
+    healthCheckPath: /health
+    envVars:
+      - key: APP_USER
+        sync: false
+      - key: APP_PASSWORD
+        sync: false

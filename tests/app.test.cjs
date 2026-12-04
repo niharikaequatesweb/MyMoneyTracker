@@ -1,0 +1,12 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const {webcrypto}=require('node:crypto');
+const nodes=new Map();
+const document={getElementById(id){if(!nodes.has(id))nodes.set(id,{});return nodes.get(id)},addEventListener(){}};
+const source=fs.readFileSync('index.html','utf8').split('<script>')[1].split('</script>')[0];
+const app=new Function('document','crypto',source+'\nreturn {parse,fy,taxEstimate,derive,seal,open,empty,esc,b64,un};')(document,webcrypto);
+test('transaction classification',()=>{assert.equal(app.parse('spent 450 on lunch').category,'Food');assert.equal(app.parse('SIP 5000 for house').type,'Investment');assert.equal(app.parse('salary 1 lakh').amount,100000);assert.equal(app.parse('emergency withdraw 3000').type,'Emergency withdrawal');assert.equal(app.parse('spent 0'),null)});
+test('tax boundaries and estimate',()=>{assert.equal(app.fy('2026-03-31'),2025);assert.equal(app.fy('2026-04-01'),2026);assert.equal(app.taxEstimate(10000,30,500).balance,2500)});
+test('escaping and large encoding',()=>{assert.equal(app.esc('<script>'),'&lt;script&gt;');const bytes=new Uint8Array(300000).fill(42);assert.deepEqual(app.un(app.b64(bytes)),bytes)});
+test('encrypted vault roundtrip, wrong password and tampering',async()=>{const p='fictional-test-passphrase';const salt=webcrypto.getRandomValues(new Uint8Array(16));const key=await app.derive(p,salt);const data=app.empty();data.transactions.push(app.parse('spent 450 on lunch'));const raw=await app.seal(data,key,salt);assert.ok(!raw.includes('lunch'));assert.deepEqual((await app.open(raw,p)).d,data);await assert.rejects(app.open(raw,'incorrect-password'));const o=JSON.parse(raw);const bytes=app.un(o.cipher);bytes[0]^=1;o.cipher=app.b64(bytes);await assert.rejects(app.open(JSON.stringify(o),p));assert.notEqual(JSON.parse(await app.seal(data,key,salt)).iv,JSON.parse(raw).iv)});
